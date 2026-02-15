@@ -1,0 +1,244 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { RotateCcw, Info, CheckCircle2, AlertCircle, HelpCircle } from 'lucide-react';
+
+const App = () => {
+  const [maxNumber, setMaxNumber] = useState(100);
+  const [numbers, setNumbers] = useState([]);
+  const [currentP, setCurrentP] = useState(null);
+  const [phase, setPhase] = useState('select_prime'); // select_prime, mark_multiples, finished
+  const [message, setMessage] = useState('');
+  const [stats, setStats] = useState({ found: 0, removed: 0 });
+  const [shake, setShake] = useState(null);
+
+  // 초기화 함수
+  const initGrid = useCallback((limit) => {
+    const arr = [];
+    for (let i = 1; i <= limit; i++) {
+      arr.push({
+        val: i,
+        status: i === 1 ? 'excluded' : 'idle', // idle, prime, composite, active_prime
+      });
+    }
+    setNumbers(arr);
+    setCurrentP(null);
+    setPhase('select_prime');
+    setStats({ found: 0, removed: 0 });
+    setMessage('남은 숫자 중 가장 작은 숫자를 클릭하여 소수로 지정하세요.');
+  }, []);
+
+  useEffect(() => {
+    initGrid(maxNumber);
+  }, [maxNumber, initGrid]);
+
+  // 클릭 핸들러
+  const handleNumberClick = (index) => {
+    if (phase === 'finished') return;
+
+    const val = index + 1;
+    const clickedNum = numbers[index];
+
+    // 1. 소수 선택 단계
+    if (phase === 'select_prime') {
+      // 이미 지워졌거나 소수인 경우 무시
+      if (clickedNum.status !== 'idle') return;
+
+      // 에라토스테네스의 체 원칙: 남은 수 중 가장 작은 수가 소수여야 함
+      const firstIdle = numbers.find(n => n.status === 'idle');
+      if (val !== firstIdle.val) {
+        triggerError(index, '가장 작은 숫자부터 선택해야 정확합니다!');
+        return;
+      }
+
+      // 소수로 지정
+      const nextNumbers = [...numbers];
+      nextNumbers[index].status = 'active_prime';
+      setNumbers(nextNumbers);
+      setCurrentP(val);
+      setPhase('mark_multiples');
+      setStats(prev => ({ ...prev, found: prev.found + 1 }));
+      setMessage(`${val}은(는) 소수입니다! 이제 ${val}의 배수들을 모두 클릭하여 지우세요.`);
+    } 
+    // 2. 배수 지우기 단계
+    else if (phase === 'mark_multiples') {
+      if (val === currentP) {
+        // 이미 선택한 소수를 다시 클릭하면 완료로 간주할지 여부 (여기서는 버튼으로 처리)
+        return;
+      }
+
+      if (val % currentP === 0) {
+        if (clickedNum.status === 'composite') return; // 이미 지워짐
+        
+        const nextNumbers = [...numbers];
+        nextNumbers[index].status = 'composite';
+        setNumbers(nextNumbers);
+        setStats(prev => ({ ...prev, removed: prev.removed + 1 }));
+      } else {
+        triggerError(index, `${currentP}의 배수가 아닙니다!`);
+      }
+    }
+  };
+
+  const triggerError = (index, msg) => {
+    setShake(index);
+    setMessage(msg);
+    setTimeout(() => setShake(null), 500);
+  };
+
+  // 배수 지우기 완료 확인
+  const completeMarking = () => {
+    // 현재 p의 배수가 남아있는지 확인
+    const remainingMultiples = numbers.some((n, idx) => 
+      (idx + 1) > currentP && (idx + 1) % currentP === 0 && n.status === 'idle'
+    );
+
+    if (remainingMultiples) {
+      setMessage(`아직 지워야 할 ${currentP}의 배수가 남아있습니다!`);
+      return;
+    }
+
+    // 현재 p를 최종 소수 상태로 변경
+    const nextNumbers = numbers.map(n => 
+      n.status === 'active_prime' ? { ...n, status: 'prime' } : n
+    );
+    setNumbers(nextNumbers);
+
+    // 다음 소수가 제곱근보다 큰지 확인 (종료 조건)
+    const nextFirstIdle = nextNumbers.find(n => n.status === 'idle');
+    if (!nextFirstIdle || nextFirstIdle.val * nextFirstIdle.val > maxNumber) {
+      // 남은 모든 idle은 소수
+      const finalNumbers = nextNumbers.map(n => 
+        n.status === 'idle' ? { ...n, status: 'prime' } : n
+      );
+      setNumbers(finalNumbers);
+      setPhase('finished');
+      setMessage('축하합니다! 모든 소수를 찾아냈습니다.');
+    } else {
+      setPhase('select_prime');
+      setCurrentP(null);
+      setMessage('잘했습니다! 다음으로 남은 가장 작은 숫자를 클릭하세요.');
+    }
+  };
+
+  const getStatusStyle = (status, index) => {
+    const isShaking = shake === index;
+    const base = "aspect-square flex items-center justify-center rounded-lg border text-sm sm:text-base font-medium transition-all duration-200 cursor-pointer select-none ";
+    
+    if (isShaking) return base + "bg-red-100 border-red-500 text-red-700 animate-bounce";
+
+    switch (status) {
+      case 'idle': return base + "bg-white border-slate-200 hover:border-emerald-400 hover:shadow-inner text-slate-700";
+      case 'prime': return base + "bg-emerald-500 border-emerald-600 text-white shadow-md cursor-default";
+      case 'active_prime': return base + "bg-yellow-400 border-yellow-500 text-slate-900 font-bold scale-105 shadow-lg z-10";
+      case 'composite': return base + "bg-slate-100 border-slate-200 text-slate-300 line-through opacity-60 cursor-default";
+      case 'excluded': return base + "bg-slate-200 border-slate-300 text-slate-400 cursor-default";
+      default: return base;
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-slate-50 p-4 sm:p-8 font-sans">
+      <div className="max-w-4xl mx-auto w-full space-y-6">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row justify-between items-end gap-4">
+          <div className="space-y-1">
+            <h1 className="text-2xl font-bold text-slate-800">에라토스테네스의 체 실습</h1>
+            <p className="text-slate-500 text-sm">숫자를 직접 클릭하여 소수의 체를 완성해 보세요.</p>
+          </div>
+          <div className="flex bg-white rounded-xl shadow-sm border p-2 gap-4">
+            <div className="text-center px-2">
+              <p className="text-[10px] uppercase font-bold text-slate-400">발견한 소수</p>
+              <p className="text-lg font-bold text-emerald-600">{stats.found}</p>
+            </div>
+            <div className="w-px bg-slate-100"></div>
+            <div className="text-center px-2">
+              <p className="text-[10px] uppercase font-bold text-slate-400">지운 배수</p>
+              <p className="text-lg font-bold text-slate-500">{stats.removed}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Action Bar */}
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+             <div className="flex flex-col">
+              <label className="text-[11px] font-bold text-slate-400 mb-1">숫자 범위 (1-{maxNumber})</label>
+              <input 
+                type="range" min="20" max="200" step="10" 
+                value={maxNumber} 
+                onChange={(e) => setMaxNumber(parseInt(e.target.value))}
+                className="w-32 accent-emerald-500"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button 
+              onClick={() => initGrid(maxNumber)}
+              className="flex items-center gap-2 px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium"
+            >
+              <RotateCcw size={18} />
+              다시 하기
+            </button>
+            
+            {phase === 'mark_multiples' && (
+              <button 
+                onClick={completeMarking}
+                className="flex items-center gap-2 px-6 py-2 bg-emerald-600 text-white rounded-lg font-bold hover:bg-emerald-700 transition-all shadow-md animate-pulse"
+              >
+                <CheckCircle2 size={18} />
+                배수 지우기 완료
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Guidance Message */}
+        <div className={`
+          p-4 rounded-xl flex items-center gap-3 transition-colors duration-300
+          ${phase === 'finished' ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}
+          border-l-4
+        `}>
+          {phase === 'finished' ? <CheckCircle2 size={24} /> : <HelpCircle size={24} />}
+          <span className="font-semibold">{message}</span>
+        </div>
+
+        {/* Interactive Grid */}
+        <div className="bg-white rounded-2xl shadow-md border border-slate-200 p-6 relative overflow-hidden">
+          <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
+            {numbers.map((num, i) => (
+              <div 
+                key={i}
+                onClick={() => handleNumberClick(i)}
+                className={getStatusStyle(num.status, i)}
+              >
+                {num.val}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Legend */}
+        <div className="flex flex-wrap justify-center gap-x-8 gap-y-2 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 bg-emerald-500 rounded-sm"></div>
+            <span>소수</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 bg-yellow-400 rounded-sm"></div>
+            <span>현재 기준</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 bg-slate-100 border border-slate-200 rounded-sm"></div>
+            <span>합성수 (배수)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 bg-white border border-slate-200 rounded-sm"></div>
+            <span>미확인</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default App;
